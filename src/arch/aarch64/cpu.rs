@@ -70,10 +70,14 @@ impl GeneralRegisters {
     }
 }
 
+/// MPIDR affinity fields Aff3 and Aff2:Aff0.
+pub const MPIDR_AFFINITY_MASK: u64 = 0xff00ffffff;
+
 #[repr(C)]
 #[derive(Debug)]
 pub struct ArchCpu {
     pub cpuid: usize,
+    pub affinity: u64,
     pub power_on: bool,
 }
 
@@ -81,20 +85,21 @@ impl ArchCpu {
     pub fn new(cpuid: usize) -> Self {
         Self {
             cpuid,
+            affinity: MPIDR_EL1.get() & MPIDR_AFFINITY_MASK,
             power_on: false,
         }
     }
 
-    pub fn reset(&mut self, entry: usize, dtb: usize) {
+    pub fn reset(&mut self, entry: usize, entry_arg: usize) {
         debug!(
-            "cpu {} reset, entry: {:#x}, dtb: {:#x}",
-            self.cpuid, entry, dtb
+            "cpu {} reset, entry: {:#x}, x0: {:#x}",
+            self.cpuid, entry, entry_arg
         );
         ELR_EL2.set(entry as _);
         SPSR_EL2.set(0x3c5);
         let regs = self.guest_reg();
         regs.clear();
-        regs.usr[0] = dtb as _; // dtb addr
+        regs.usr[0] = entry_arg as _;
         self.reset_vm_regs();
         self.activate_vmm();
     }
@@ -180,14 +185,15 @@ impl ArchCpu {
 
     pub fn run(&mut self) -> ! {
         assert!(this_cpu_id() == self.cpuid);
-        this_cpu_data().activate_gpm();
-        self.reset(this_cpu_data().cpu_on_entry, this_cpu_data().dtb_ipa);
-        self.power_on = true;
-        info!(
-            "cpu {} started at {:#x?}",
-            self.cpuid,
-            this_cpu_data().cpu_on_entry
-        );
+        let cpu = this_cpu_data();
+        let (entry, arg) = {
+            let _lock = cpu.ctrl_lock.lock();
+            self.power_on = true;
+            (cpu.cpu_on_entry, cpu.cpu_on_arg)
+        };
+        cpu.activate_gpm();
+        self.reset(entry, arg);
+        info!("cpu {} started at {:#x?}", self.cpuid, entry);
         unsafe {
             vmreturn(self.guest_reg() as *mut _ as usize);
         }
@@ -218,7 +224,7 @@ impl ArchCpu {
             .unwrap();
             gpm
         });
-        self.reset(0, this_cpu_data().dtb_ipa);
+        self.reset(0, 0);
         unsafe {
             PARKING_MEMORY_SET.get().unwrap().activate();
             info!("cpu {} start parking", self.cpuid);

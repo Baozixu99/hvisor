@@ -16,7 +16,7 @@
 use aarch64_cpu::{asm::wfi, registers::*};
 use core::arch::global_asm;
 
-use super::cpu::GeneralRegisters;
+use super::cpu::{GeneralRegisters, MPIDR_AFFINITY_MASK};
 use crate::arch::sysreg::smc_call;
 use crate::zone::zone_error;
 use crate::{
@@ -81,6 +81,7 @@ pub mod PsciFnId {
     pub const PSCI_AFFINITY_INFO_32: u64 = 0x84000004;
     pub const PSCI_MIG_INFO_TYPE: u64 = 0x84000006;
     pub const PSCI_SYSTEM_OFF: u64 = 0x84000008;
+    pub const PSCI_SYSTEM_RESET: u64 = psci::PSCI_SYSTEM_RESET as u64;
     pub const PSCI_FEATURES: u64 = 0x8400000a;
 
     pub const PSCI_CPU_SUSPEND_64: u64 = 0xc4000001;
@@ -321,49 +322,82 @@ fn handle_smc(regs: &mut GeneralRegisters) {
     arch_skip_instruction(regs); //skip the smc ins
 }
 
+fn psci_can_reset_system() -> bool {
+    // Zone 0 owns the board. Its position in the zone list can change during teardown.
+    this_zone().read().id == 0
+}
+
 fn psci_emulate_features_info(code: u64) -> u64 {
     match code {
         PsciFnId::PSCI_VERSION
         | PsciFnId::PSCI_CPU_SUSPEND_32
         | PsciFnId::PSCI_CPU_SUSPEND_64
         | PsciFnId::PSCI_CPU_OFF_32
+        | PsciFnId::PSCI_CPU_OFF_64
+        | PsciFnId::PSCI_MIG_INFO_TYPE
+        | PsciFnId::PSCI_SYSTEM_OFF
         | PsciFnId::PSCI_CPU_ON_32
         | PsciFnId::PSCI_CPU_ON_64
         | PsciFnId::PSCI_AFFINITY_INFO_32
         | PsciFnId::PSCI_AFFINITY_INFO_64
         | PsciFnId::PSCI_FEATURES
         | SMCccFnId::SMCCC_VERSION => 0,
-        _ => !0,
+        PsciFnId::PSCI_SYSTEM_RESET if psci_can_reset_system() => 0,
+        _ => psci::error::NOT_SUPPORTED as u64,
     }
 }
 
-fn psci_emulate_cpu_on(regs: &mut GeneralRegisters) -> u64 {
-    // Todo: Check if `cpu` is in the cpuset of current zone
-    let cpu = mpidr_to_cpuid(regs.usr[1]);
-    info!("psci: try to wake up cpu {}", cpu);
-    println!("psci: try to wake up cpu {}", cpu);
-    let target_data = get_cpu_data(cpu as _);
-    let _lock = target_data.ctrl_lock.lock();
-
-    if !target_data.arch_cpu.power_on {
-        target_data.cpu_on_entry = regs.usr[2] as _;
-        target_data.arch_cpu.power_on = true;
-        send_event(cpu as _, SGI_IPI_ID as _, IPI_EVENT_WAKEUP);
-    } else {
-        error!("psci: cpu {} already on", cpu);
-        return u64::MAX - 3;
+fn psci_emulate_cpu_on(affinity: u64, entry: u64, context: u64) -> u64 {
+    let cpus = this_zone().read().cpu_set;
+    let Some(cpu) = cpus.iter().find(|&id| {
+        get_cpu_data(id).arch_cpu.affinity == (affinity & MPIDR_AFFINITY_MASK)
+    }) else {
+        return psci::error::INVALID_PARAMETERS as u64;
     };
-    drop(_lock);
 
+    let target = get_cpu_data(cpu);
+    let _lock = target.ctrl_lock.lock();
+    if target.arch_cpu.power_on {
+        return psci::error::ALREADY_ON as u64;
+    }
+    target.cpu_on_entry = entry as _;
+    target.cpu_on_arg = context as _;
+    target.arch_cpu.power_on = true;
+    send_event(cpu, SGI_IPI_ID as _, IPI_EVENT_WAKEUP);
     0
+}
+
+fn psci_affinity_info(affinity: u64, level: u64) -> u64 {
+    // Aff3 occupies bits 39:32, with a gap above Aff2.
+    let shift = match level {
+        0 => 0,
+        1 => 8,
+        2 => 16,
+        3 => 32,
+        _ => return psci::error::INVALID_PARAMETERS as u64,
+    };
+    let mask = MPIDR_AFFINITY_MASK & (u64::MAX << shift);
+    let cpus = this_zone().read().cpu_set;
+    let mut state = psci::error::INVALID_PARAMETERS as u64;
+    for id in cpus.iter() {
+        let cpu = get_cpu_data(id);
+        if (cpu.arch_cpu.affinity & mask) == (affinity & mask) {
+            let _lock = cpu.ctrl_lock.lock();
+            if cpu.arch_cpu.power_on {
+                return 0; // ON
+            }
+            state = 1; // OFF
+        }
+    }
+    state
 }
 
 fn handle_psci_smc(
     regs: &mut GeneralRegisters,
     code: u64,
     arg0: u64,
-    _arg1: u64,
-    _arg2: u64,
+    arg1: u64,
+    arg2: u64,
 ) -> u64 {
     println!("psci smc call: code={:#x?}, arg0={:#x?}", code, arg0);
     match code {
@@ -373,15 +407,26 @@ fn handle_psci_smc(
             gic_handle_irq();
             0
         }
-        PsciFnId::PSCI_CPU_OFF_32 | PsciFnId::PSCI_CPU_OFF_64 => {
-            todo!();
-        }
-        PsciFnId::PSCI_AFFINITY_INFO_32 | PsciFnId::PSCI_AFFINITY_INFO_64 => {
-            !get_cpu_data(arg0 as _).arch_cpu.power_on as _
-        }
+        // Park this vCPU without releasing its zone. CPU_ON wakes it by IPI.
+        PsciFnId::PSCI_CPU_OFF_32 | PsciFnId::PSCI_CPU_OFF_64 => this_cpu_data().arch_cpu.idle(),
+        PsciFnId::PSCI_AFFINITY_INFO_32 => psci_affinity_info(arg0 as u32 as _, arg1 as u32 as _),
+        PsciFnId::PSCI_AFFINITY_INFO_64 => psci_affinity_info(arg0, arg1),
         PsciFnId::PSCI_MIG_INFO_TYPE => PSCI_TOS_NOT_PRESENT_MP,
         PsciFnId::PSCI_FEATURES => psci_emulate_features_info(regs.usr[1]),
-        PsciFnId::PSCI_CPU_ON_32 | PsciFnId::PSCI_CPU_ON_64 => psci_emulate_cpu_on(regs),
+        PsciFnId::PSCI_CPU_ON_32 => {
+            psci_emulate_cpu_on(arg0 as u32 as _, arg1 as u32 as _, arg2 as u32 as _)
+        }
+        PsciFnId::PSCI_CPU_ON_64 => psci_emulate_cpu_on(arg0, arg1, arg2),
+        PsciFnId::PSCI_SYSTEM_RESET => {
+            if !psci_can_reset_system() {
+                return psci::error::NOT_SUPPORTED as u64;
+            }
+            // Firmware does not return after a successful machine reset.
+            match psci::system_reset() {
+                Ok(()) => psci::error::INTERNAL_FAILURE as u64,
+                Err(err) => i64::from(err) as u64,
+            }
+        }
         PsciFnId::PSCI_SYSTEM_OFF => {
             let zone = this_zone();
             let zone_id = zone.read().id;
@@ -407,7 +452,7 @@ fn handle_psci_smc(
 
         _ => {
             warn!("unsupported smc standard service {:#x?}", code);
-            0
+            psci::error::NOT_SUPPORTED as u64
         }
     }
 }

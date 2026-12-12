@@ -247,7 +247,7 @@ pub fn sbi_hsm_start_handler(current_cpu: &mut ArchCpu) -> SbiRet {
         } else {
             // Set the target cpu to start-pending.
             target_cpu.cpu_on_entry = start_addr;
-            target_cpu.dtb_ipa = opaque;
+            target_cpu.cpu_on_arg = opaque;
             // Insert memory fence.
             atomic::fence(atomic::Ordering::SeqCst);
             send_event(cpuid, 0, IPI_EVENT_WAKEUP);

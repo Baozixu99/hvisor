@@ -289,7 +289,7 @@ pub fn zone_create(config: &HvZoneConfig) -> HvResult<Arc<RwLock<Zone>>> {
                 cpu_data.boot_cpu = true;
             }
             cpu_data.cpu_on_entry = config.entry_point as _;
-            cpu_data.dtb_ipa = dtb_ipa as _;
+            cpu_data.cpu_on_arg = dtb_ipa as _;
         });
     }
 

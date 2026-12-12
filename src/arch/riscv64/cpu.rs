@@ -132,7 +132,7 @@ impl ArchCpu {
         self.reset_regs(
             this_cpu_data().cpu_on_entry,
             this_cpu_data().id,
-            this_cpu_data().dtb_ipa,
+            this_cpu_data().cpu_on_arg,
         );
         this_cpu_data().activate_gpm();
 
@@ -168,7 +168,7 @@ impl ArchCpu {
         });
 
         // reset current cpu -> pc = 0x0 (wfi)
-        self.reset_regs(0, this_cpu_data().id, this_cpu_data().dtb_ipa);
+        self.reset_regs(0, this_cpu_data().id, this_cpu_data().cpu_on_arg);
         self.reset_interrupt();
         unsafe {
             PARKING_MEMORY_SET.get().unwrap().activate();

@@ -212,10 +212,26 @@ expect {
         exit 1
     }
     "All tests passed. Script is exiting normally." {
-        exit 0
+        expect "root@(none):/home/arm64# "
     }
+    timeout { exit 1 }
+    eof { exit 1 }
 }
 
-# exit
-expect eof
-exit 0
+# Exercise the guest's PSCI hotplug path before resetting the QEMU machine.
+send "cpu=/sys/devices/system/cpu/cpu1/online\r"
+foreach state {0 1} {
+    send [format {echo %d > "$cpu" && printf 'PSCI CPU1 online=%%s\n' "$(cat "$cpu")"} $state]
+    send "\r"
+    expect {
+        "PSCI CPU1 online=$state" {}
+        timeout { exit 1 }
+        eof { exit 1 }
+    }
+}
+send "sync && reboot -f\r"
+expect {
+    -re {U-Boot [0-9]{4}\.[0-9]+} { exit 0 }
+    timeout { exit 1 }
+    eof { exit 1 }
+}
