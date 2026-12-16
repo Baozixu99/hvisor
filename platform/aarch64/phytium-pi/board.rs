@@ -34,6 +34,8 @@ pub const ROOT_ZONE_NAME: &str = "root-linux";
 // the image (including BSS) to 4 MiB. Per-CPU storage and frames follow it.
 const HV_START: u64 = 0x9010_0000;
 const HV_END: u64 = 0x9170_0000;
+// Exclusive end of U-Boot's low RAM bank, matching /memory@80000000 in linux1.dts.
+const ROOT_RAM_END: u64 = 0xfb00_0000;
 const _: () = assert!(
     4 * 1024 * 1024 + BOARD_NCPUS * PER_CPU_SIZE + HV_MEM_POOL_SIZE
         <= (HV_END - HV_START) as usize,
@@ -52,7 +54,7 @@ pub const ROOT_ZONE_MEMORY_REGIONS: [HvConfigMemoryRegion; 12] = [
         mem_type: MEM_TYPE_RAM,
         physical_start: HV_END,
         virtual_start: HV_END,
-        size: 0x1_0000_0000 - HV_END,
+        size: ROOT_RAM_END - HV_END,
     },
     // soc@0
     HvConfigMemoryRegion {
