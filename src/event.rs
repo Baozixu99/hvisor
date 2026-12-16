@@ -32,6 +32,7 @@ pub const IPI_EVENT_CLEAR_INJECT_IRQ: usize = 4;
 pub const IPI_EVENT_UPDATE_HART_LINE: usize = 5;
 pub const IPI_EVENT_SEND_IPI: usize = 6;
 pub const IPI_EVENT_SHM_SIGNAL: usize = 7;
+pub(crate) const SHM_SIGNAL_IRQ: usize = 74;
 
 static EVENT_MANAGER: Once<EventManager> = Once::new();
 
@@ -154,9 +155,6 @@ pub fn check_events() -> bool {
         }
         Some(IPI_EVENT_SHM_SIGNAL) => {
             debug!("cpu {} received shm signal", cpu_data.id);
-            // Inject a specific interrupt to the current zone for SHM signaling
-            // You can customize the interrupt number based on your needs
-            const SHM_SIGNAL_IRQ: usize = 32 + 0x2a;
             inject_irq(SHM_SIGNAL_IRQ, false);
             debug!("cpu {} injected SHM signal IRQ {}", cpu_data.id, SHM_SIGNAL_IRQ);
             true

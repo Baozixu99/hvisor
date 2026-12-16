@@ -21,6 +21,7 @@
 //! - 性能提升：约 5000 倍
 
 use crate::device::irqchip::set_ispender;
+use crate::event::SHM_SIGNAL_IRQ;
 use crate::error::HvResult;
 use crate::memory::MMIOAccess;
 
@@ -109,13 +110,13 @@ fn get_irq_by_service(target_zone_id: u32, _service_id: u32) -> usize {
     // TODO: 从配置中读取 zone_id + service_id → irq 的映射
     // 当前使用硬编码（临时方案）
     match target_zone_id {
-        1 => 74,  // Zone 1 (NPUcore) 使用 IRQ 74 (SWI1)
+        1 => SHM_SIGNAL_IRQ,
         _ => {
             warn!(
-                "HyperAMP MMIO: no IRQ mapping for zone {}, using default IRQ 74",
-                target_zone_id
+                "HyperAMP MMIO: no IRQ mapping for zone {}, using default IRQ {}",
+                target_zone_id, SHM_SIGNAL_IRQ
             );
-            74  // 默认返回 IRQ 74
+            SHM_SIGNAL_IRQ
         }
     }
 }

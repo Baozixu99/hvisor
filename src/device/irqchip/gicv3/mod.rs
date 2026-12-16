@@ -104,6 +104,7 @@ use crate::hypercall::SGI_IPI_ID;
 use crate::zone::Zone;
 
 const ICH_HCR_UIE: u64 = 1 << 1;
+const PHYSICAL_TIMER_IRQ: usize = 30;
 //TODO: add Distributor init
 pub fn gicc_init() {
     //TODO: add Redistributor init
@@ -185,8 +186,8 @@ pub fn gicv3_handle_irq_el1() {
             } else if irq_id == 25 {
                 // maintenace interrupt
                 handle_maintenace_interrupt();
-            } else if irq_id == 30 {
-                // hypervisor timer interrupt（FreeRTOS needs this）
+            } else if irq_id == PHYSICAL_TIMER_IRQ {
+                // Non-secure physical timer used by FreeRTOS.
             } else if irq_id > 31 {
                 //inject phy irq
                 trace!("*** get spi_irq id = {}", irq_id);
@@ -340,7 +341,29 @@ fn handle_maintenace_interrupt() {
     enable_maintenace_interrupt(false);
 }
 
-/// Inject virtual interrupt to vCPU, return whether it not needs to add pending queue.
+#[cfg(feature = "phytium_pi")]
+fn freertos_irq_priority(irq_id: usize, is_hardware: bool) -> u64 {
+    // The board statically partitions the CPUs. Avoid taking the zone
+    // list lock in the tick path, including while a guest is stopping.
+    let cpu = this_cpu_id();
+    if crate::platform::ROOT_ZONE_CPUS & (1 << cpu) != 0
+        || crate::percpu::this_cpu_data().zone.is_none()
+    {
+        return 0;
+    }
+    let addr = match irq_id {
+        // The MMIO and IPI paths share the same guest-configured SPI.
+        crate::event::SHM_SIGNAL_IRQ => host_gicd_base() + gicd::GICD_IPRIORITYR + irq_id,
+        PHYSICAL_TIMER_IRQ if is_hardware => {
+            host_gicr_base(cpu) + GICR_SGI_BASE + gicr::GICR_IPRIORITYR + irq_id
+        }
+        _ => return 0,
+    };
+    // Both priority arrays have one byte per INTID in the mapped GIC.
+    u64::from(unsafe { (addr as *const u8).read_volatile() })
+}
+
+/// Inject a virtual interrupt. Return false if it had to be queued.
 pub fn inject_irq(irq_id: usize, is_hardware: bool) -> bool {
     // mask
     const LR_VIRTIRQ_MASK: usize = (1 << 32) - 1;
@@ -383,6 +406,13 @@ pub fn inject_irq(irq_id: usize, is_hardware: bool) -> bool {
         let mut val = irq_id as u64; //v intid
         val |= 1 << 60; //group 1
         val |= 1 << 62; //state pending
+
+        // ICH_LR.Priority[55:48] must respect the guest's PMR mask while
+        // FreeRTOS updates the scheduler and unlocks semaphore queues.
+        #[cfg(feature = "phytium_pi")]
+        if matches!(irq_id, crate::event::SHM_SIGNAL_IRQ | PHYSICAL_TIMER_IRQ) {
+            val |= freertos_irq_priority(irq_id, is_hardware) << 48;
+        }
 
         if !is_sgi(irq_id as _) && is_hardware {
             val |= 1 << 61; //map hardware

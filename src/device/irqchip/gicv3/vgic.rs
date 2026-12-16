@@ -142,6 +142,8 @@ fn restrict_bitmask_access(
 pub fn vgicv3_redist_handler(mmio: &mut MMIOAccess, cpu: usize) -> HvResult {
     debug!("gicr({}) mmio = {:#x?}", cpu, mmio);
     let gicr_base = host_gicr_base(cpu);
+    // All eight priority registers, including IPRIORITYR7 (INTIDs 28..31).
+    const PRIO_BASE: usize = GICR_SGI_BASE + GICR_IPRIORITYR;
     match mmio.address {
         GICR_CTLR => {
             if get_cpu_data(cpu).zone.is_none() {
@@ -214,10 +216,12 @@ pub fn vgicv3_redist_handler(mmio: &mut MMIOAccess, cpu: usize) -> HvResult {
             || reg == GICR_SGI_BASE + GICR_ICPENDR
             || reg == GICR_SGI_BASE + GICR_ISACTIVER
             || reg == GICR_SGI_BASE + GICR_ICACTIVER
-            || reg_range(GICR_SGI_BASE + GICR_IPRIORITYR, 8, 4).contains(&reg)
+            || (PRIO_BASE..PRIO_BASE + 32).contains(&reg)
             || reg_range(GICR_SGI_BASE + GICR_ICFGR, 2, 4).contains(&reg) =>
         {
-            if Arc::ptr_eq(&this_zone(), get_cpu_data(cpu).zone.as_ref().unwrap()) {
+            let current = this_zone();
+            let owner = get_cpu_data(cpu).zone.as_ref();
+            if owner.is_some_and(|zone| Arc::ptr_eq(&current, zone)) {
                 // avoid linux disable maintenance interrupt
                 if reg == GICR_SGI_BASE + GICR_ICENABLER {
                     mmio.value &= !(1 << MAINTENACE_INTERRUPT);
