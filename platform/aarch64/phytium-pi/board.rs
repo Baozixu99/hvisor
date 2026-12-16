@@ -147,8 +147,11 @@ pub const ROOT_ZONE_MEMORY_REGIONS: [HvConfigMemoryRegion; 12] = [
        //     size: 0x1000,
        // }, // serial
 ];
-//46-usb2,54-mailbox 64-usb2,87-net,104、105-mmc,116-uart,133、138-i2c,191-spi
-pub const ROOT_ZONE_IRQS: [u32; 14] = [46,54, 64,65,75, 76, 78, 87, 104, 105, 116, 133, 138, 191];
+// eth0 at 0x3200c000 has a separate SPI for each of its eight queues.
+// linux1.dts lists SPI offsets 55..58 and 28..31, i.e. INTIDs 87..90 and 60..63.
+pub const ROOT_ZONE_IRQS: [u32; 21] = [
+    46, 54, 60, 61, 62, 63, 64, 65, 75, 76, 78, 87, 88, 89, 90, 104, 105, 116, 133, 138, 191,
+];
 
 pub const ROOT_ARCH_ZONE_CONFIG: HvArchZoneConfig = HvArchZoneConfig {
     gicd_base: 0x30800000,  
