@@ -13,7 +13,11 @@
 //
 // Authors:
 //
-use crate::{arch::zone::HvArchZoneConfig, config::*};
+use crate::{
+    arch::zone::HvArchZoneConfig,
+    config::*,
+    consts::{HV_MEM_POOL_SIZE, PER_CPU_SIZE},
+};
 
 pub const BOARD_NAME: &str = "phytium-pi";
 
@@ -26,14 +30,30 @@ pub const ROOT_ZONE_CPUS: u64 = (1 << 1) | (1 << 0);
 
 pub const ROOT_ZONE_NAME: &str = "root-linux";
 
-pub const ROOT_ZONE_MEMORY_REGIONS: [HvConfigMemoryRegion; 11] = [
-    // ram
+// Match /reserved-memory/hvisor@90100000 in linux1.dts. The linker limits
+// the image (including BSS) to 4 MiB. Per-CPU storage and frames follow it.
+const HV_START: u64 = 0x9010_0000;
+const HV_END: u64 = 0x9170_0000;
+const _: () = assert!(
+    4 * 1024 * 1024 + BOARD_NCPUS * PER_CPU_SIZE + HV_MEM_POOL_SIZE
+        <= (HV_END - HV_START) as usize,
+    "Increase the Phytium-Pi hvisor reservation in board.rs and linux1.dts"
+);
+
+pub const ROOT_ZONE_MEMORY_REGIONS: [HvConfigMemoryRegion; 12] = [
+    // Keep hvisor out of Root's Stage-2 RAM identity map.
     HvConfigMemoryRegion {
         mem_type: MEM_TYPE_RAM,
         physical_start: 0x80000000,
         virtual_start: 0x80000000,
-        size: 0x80000000,
-    }, 
+        size: HV_START - 0x8000_0000,
+    },
+    HvConfigMemoryRegion {
+        mem_type: MEM_TYPE_RAM,
+        physical_start: HV_END,
+        virtual_start: HV_END,
+        size: 0x1_0000_0000 - HV_END,
+    },
     // soc@0
     HvConfigMemoryRegion {
         mem_type: MEM_TYPE_IO,

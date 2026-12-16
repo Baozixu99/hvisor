@@ -1388,8 +1388,9 @@
 		ranges;
 		
 		hvisor@90100000 {
+			/* Match board.rs: 4 MiB image, 4 x 512 KiB per CPU, 16 MiB frames. */
 			no-map;
-			reg = <0x00 0x90100000 0x00 0x400000>;
+			reg = <0x00 0x90100000 0x00 0x01600000>;
 		};
 		dtbfile@90000000 {
 			no-map;

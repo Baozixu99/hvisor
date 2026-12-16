@@ -45,5 +45,7 @@ SECTIONS
         *(.eh_frame)
     }
     . = ALIGN(4K);
-	__core_end = .;
+    __core_end = .;
+    ASSERT(__core_end <= BASE_ADDRESS + 4M,
+           "Phytium-Pi hvisor image exceeds 4 MiB; update board.rs and linux1.dts")
 }
