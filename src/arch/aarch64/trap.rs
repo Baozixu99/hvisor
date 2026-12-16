@@ -117,6 +117,8 @@ pub fn arch_handle_exit(regs: &mut GeneralRegisters) -> ! {
     unsafe { vmreturn(regs as *const _ as usize) }
 }
 
+// Keep this IRQ path free of the second BL/RET pair. See gic_handle_irq.
+#[cfg_attr(all(feature = "phytium_pi", feature = "gicv3"), inline(always))]
 fn irqchip_handle_irq1() {
     trace!("irq from el1");
     gic_handle_irq();

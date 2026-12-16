@@ -52,6 +52,13 @@ pub fn primary_init_early() {
     aclint::aclint_init(crate::platform::ACLINT_SSWI_BASE);
 }
 
+// On Phytium Pi a BL/RET pair in one 16-byte block can interact with a
+// taken guest branch at matching PC[14:4]. Inline both IRQ forwarding
+// functions so this path calls the controller directly.
+#[cfg_attr(
+    all(target_arch = "aarch64", feature = "phytium_pi", feature = "gicv3"),
+    inline(always)
+)]
 pub fn gic_handle_irq() {
     #[cfg(all(feature = "gicv2", target_arch = "aarch64"))]
     gicv2::gic::gicv2_handle_irq();
