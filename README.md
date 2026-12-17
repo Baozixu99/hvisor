@@ -1,3 +1,9 @@
+# ARTIVM 飞腾派跨虚拟机通信
+
+当前分支在 Phytium Pi 上运行 Root Linux 和 FreeRTOS。ARTIVM 的 [MMIO 门铃](src/artivm.rs) 在 [Root Zone](src/zone.rs) 注册，使用 [IRQ 74](src/event.rs)。RTISM 基线仍走 [HvShmSignal](src/hypercall/mod.rs)。编译执行 `make BID=aarch64/phytium-pi LOG=info`，使用 `target/aarch64-unknown-none/debug/hvisor.bin`。
+
+以下保留 2025 年移植项目的历史说明。文中的 HyperAMP、Linux 与 seL4 组合以及旧部署步骤仅供追溯。
+
 # Proj410——基于飞腾平台的Type-1型Hypervisor移植优化
 
 - 队名：GPNPU
