@@ -66,7 +66,7 @@ mod zone;
 mod ivc;
 
 #[cfg(target_arch = "aarch64")]
-mod hyperamp;
+mod artivm;
 
 mod pci;
 

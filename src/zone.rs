@@ -215,21 +215,19 @@ pub fn zone_create(config: &HvZoneConfig) -> HvResult<Arc<RwLock<Zone>>> {
     #[cfg(target_arch = "aarch64")]
     zone.ivc_init(config.ivc_config());
 
-    // Register HyperAMP MMIO control region for Root Zone (zone_id == 0)
-    // This enables MMIO-based interrupt triggering for inter-VM communication
     #[cfg(target_arch = "aarch64")]
     if zone_id == 0 {
-        const HYPERAMP_CTRL_PA: usize = 0x6e410000;
-        const HYPERAMP_CTRL_SIZE: usize = 0x1000; // 4KB
+        const ARTIVM_CTRL_PA: usize = 0x6e41_0000;
+        const ARTIVM_CTRL_SIZE: usize = 0x1000; // 4KB
         zone.mmio_region_register(
-            HYPERAMP_CTRL_PA,
-            HYPERAMP_CTRL_SIZE,
-            crate::hyperamp::mmio_hyperamp_handler,
-            HYPERAMP_CTRL_PA,
+            ARTIVM_CTRL_PA,
+            ARTIVM_CTRL_SIZE,
+            crate::artivm::mmio_artivm_handler,
+            ARTIVM_CTRL_PA,
         );
         info!(
-            "Zone {} registered HyperAMP MMIO control region at {:#x}",
-            zone_id, HYPERAMP_CTRL_PA
+            "Zone {} registered ARTIVM doorbell at {:#x}",
+            zone_id, ARTIVM_CTRL_PA
         );
     }
     #[cfg(all(feature = "pci", target_arch = "aarch64"))]
